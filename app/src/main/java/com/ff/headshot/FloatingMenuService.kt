@@ -37,6 +37,9 @@ class FloatingMenuService : Service() {
     private var lastTriggerTime = 0L
     private var triggerLocked = false
 
+    // গোল বাটনের সাইজ (dp)
+    private var triggerSizeDp = 72
+
     companion object {
         private const val TAG = "FloatingMenuService"
         const val NOTIF_ID = 1001
@@ -92,7 +95,7 @@ class FloatingMenuService : Service() {
         }
     }
 
-    private fun baseParams(w: Int, h: Int): WindowManager.LayoutParams {
+    private fun baseParams(w: Int, h: Int, alphaVal: Float = 0.78f): WindowManager.LayoutParams {
         return WindowManager.LayoutParams(
             w, h, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -100,7 +103,7 @@ class FloatingMenuService : Service() {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            alpha = 0.78f
+            alpha = alphaVal
         }
     }
 
@@ -196,11 +199,9 @@ class FloatingMenuService : Service() {
 
         val params = baseParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.CENTER
-            alpha = 0.95f
-        }
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            0.95f
+        ).apply { gravity = Gravity.CENTER }
 
         val initial = HeadshotService.isHeadshotEnabled
         mb.switchHeadshot.isChecked = initial
@@ -221,7 +222,7 @@ class FloatingMenuService : Service() {
             )
             if (checked) {
                 showTriggerButton()
-                Toast.makeText(this, "Headshot ON — 🎯 HS FIRE বাটন ব্যবহার করুন", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Headshot ON — বাটনটি ড্র্যাগ করে বসান", Toast.LENGTH_SHORT).show()
             } else {
                 hideTriggerButton()
             }
@@ -241,27 +242,29 @@ class FloatingMenuService : Service() {
         menuVisible = false
     }
 
+    // ── গোল (Circular) Draggable HS FIRE Trigger ─────────────────────────────
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     private fun showTriggerButton() {
         if (triggerView != null) return
 
+        val sizePx = dp(triggerSizeDp)
+
         val tv = TextView(this).apply {
-            text = "🎯 HS FIRE"
+            text = if (triggerLocked) "🔒\nHS" else "🎯\nHS"
             setTextColor(Color.WHITE)
             textSize = 13f
             gravity = Gravity.CENTER
-            setPadding(28, 18, 28, 18)
+            includeFontPadding = false
             background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 40f
+                shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#CCFF5722"))
                 setStroke(4, Color.parseColor("#FFFF9800"))
             }
         }
 
-        val params = baseParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        ).apply {
+        val params = baseParams(sizePx, sizePx).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 420
             y = 1050
@@ -317,13 +320,13 @@ class FloatingMenuService : Service() {
             }
         }
 
-        // Long press করলে Lock/Unlock টগল হবে
+        // Long press = Lock/Unlock
         tv.setOnLongClickListener {
             triggerLocked = !triggerLocked
-            tv.text = if (triggerLocked) "🔒 HS FIRE" else "🎯 HS FIRE"
+            tv.text = if (triggerLocked) "🔒\nHS" else "🎯\nHS"
             Toast.makeText(
                 this,
-                if (triggerLocked) "Trigger Locked" else "Trigger Unlocked",
+                if (triggerLocked) "Trigger Locked 🔒" else "Trigger Unlocked 🔓",
                 Toast.LENGTH_SHORT
             ).show()
             true
@@ -331,6 +334,19 @@ class FloatingMenuService : Service() {
 
         triggerView = tv
         safeAddView(tv, params)
+    }
+
+    // মেনু থেকে সাইজ পরিবর্তন করার ফাংশন (দরকার হলে মেনুতে বাটন যোগ করা যাবে)
+    fun resizeTrigger(deltaDp: Int) {
+        triggerSizeDp = (triggerSizeDp + deltaDp).coerceIn(48, 120)
+        val v = triggerView ?: return
+        val sizePx = dp(triggerSizeDp)
+        v.layoutParams = (v.layoutParams as WindowManager.LayoutParams).apply {
+            width = sizePx
+            height = sizePx
+        }
+        safeUpdateViewLayout(v, v.layoutParams as WindowManager.LayoutParams)
+        Toast.makeText(this, "Size: ${triggerSizeDp}dp", Toast.LENGTH_SHORT).show()
     }
 
     private fun hideTriggerButton() {
@@ -351,18 +367,16 @@ class FloatingMenuService : Service() {
             Toast.makeText(this, "Accessibility Service চালু করুন!", Toast.LENGTH_SHORT).show()
             return
         }
-
         if (!HeadshotService.isHeadshotEnabled) {
             Toast.makeText(this, "HEADSHOT ONLY টগল ON করুন!", Toast.LENGTH_SHORT).show()
             return
         }
-
         if (!ShizukuHelper.isRunning() || !ShizukuHelper.hasPermission()) {
             Toast.makeText(this, "Shizuku Running/Permission নেই!", Toast.LENGTH_SHORT).show()
             return
         }
 
-        Toast.makeText(this, "Firing HS at center ($centerX, $centerY)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Firing HS at ($centerX, $centerY)", Toast.LENGTH_SHORT).show()
         HeadshotService.injectFromExternal(centerX, centerY)
     }
 
