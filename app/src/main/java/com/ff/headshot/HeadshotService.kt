@@ -12,17 +12,6 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 
-/**
- * FF Headshot Panel - Accessibility Service
- *
- * Mechanism:
- * 1. Primary: Uses Shizuku privileged shell (`input tap x y`) via ShizukuHelper.
- *    This works reliably inside Free Fire (OpenGL/Vulkan surface).
- * 2. Fallback: Uses Accessibility `dispatchGesture()` if Shizuku is unavailable.
- *
- * Offset:
- * HEAD_OFFSET_PX = -120 is calibrated for 720p HD+ (720x1570) screens.
- */
 class HeadshotService : AccessibilityService() {
 
     companion object {
@@ -38,25 +27,18 @@ class HeadshotService : AccessibilityService() {
         @Volatile var isFreeFireActive = false
         @Volatile var instance: HeadshotService? = null
 
-        // Pixels above the user's tap to inject the headshot tap
         // 720p HD+ (720x1570) -> -120
         // 1080p -> -145, 1440p -> -175
         private const val HEAD_OFFSET_PX = -120f
-
-        // Slight X drift correction (center bias)
         private const val X_CORRECTION = 0f
-
-        // Minimum time between two injections (ms) to prevent spam/lag
         private const val INJECT_COOLDOWN_MS = 50L
 
-        /**
-         * Call this from FloatingMenuService / overlay touch listener.
-         */
         fun injectFromExternal(touchX: Float, touchY: Float) {
             instance?.injectHeadshotGesture(touchX, touchY)
         }
 
-        fun setHeadshotEnabled(enabled: Boolean) {
+        // নাম পরিবর্তন করা হয়েছে যাতে isHeadshotEnabled-এর অটো-সেটারের সাথে কনফ্লিক্ট না হয়
+        fun updateHeadshotEnabled(enabled: Boolean) {
             isHeadshotEnabled = enabled
             Log.d(TAG, "Headshot enabled = $enabled")
         }
@@ -92,19 +74,12 @@ class HeadshotService : AccessibilityService() {
         if (pkg == FF_PKG_TH || pkg == FF_PKG_MAX) {
             isFreeFireActive = true
         } else if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            // Another app came to foreground
             if (!pkg.startsWith("com.dts.freefire")) {
                 isFreeFireActive = false
             }
         }
     }
 
-    /**
-     * Inject a headshot tap at the head-corrected position.
-     *
-     * @param touchX X coordinate where the user tapped/fired
-     * @param touchY Y coordinate where the user tapped/fired
-     */
     fun injectHeadshotGesture(touchX: Float, touchY: Float) {
         if (!isHeadshotEnabled) return
 
@@ -118,7 +93,7 @@ class HeadshotService : AccessibilityService() {
         val xInt = correctedX.toInt().coerceAtLeast(0)
         val yInt = correctedY.toInt().coerceAtLeast(0)
 
-        // 1) Primary: Shizuku privileged shell tap (works inside Free Fire)
+        // 1) Primary: Shizuku privileged shell tap
         if (ShizukuHelper.isRunning() && ShizukuHelper.hasPermission()) {
             Log.d(TAG, "Injecting via Shizuku: tap($xInt, $yInt)")
             ShizukuHelper.injectTap(xInt, yInt)
@@ -127,7 +102,7 @@ class HeadshotService : AccessibilityService() {
 
         // 2) Fallback: Accessibility dispatchGesture
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            Log.d(TAG, "Shizuku unavailable, fallback dispatchGesture($correctedX, $correctedY)")
+            Log.d(TAG, "Fallback dispatchGesture($correctedX, $correctedY)")
             val path = Path().apply { moveTo(correctedX, correctedY) }
 
             val gesture = GestureDescription.Builder()
