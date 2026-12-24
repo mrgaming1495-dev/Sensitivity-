@@ -35,6 +35,7 @@ class FloatingMenuService : Service() {
 
     private lateinit var btnBinding: OverlayButtonBinding
     private var lastTriggerTime = 0L
+    private var triggerLocked = false
 
     companion object {
         private const val TAG = "FloatingMenuService"
@@ -51,7 +52,6 @@ class FloatingMenuService : Service() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isRunning = true
-
         startForegroundWithNotification()
         createFloatingButton()
     }
@@ -67,9 +67,7 @@ class FloatingMenuService : Service() {
     private fun startForegroundWithNotification() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val chan = NotificationChannel(
-                CHANNEL_ID,
-                "FF Headshot Panel",
-                NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "FF Headshot Panel", NotificationManager.IMPORTANCE_LOW
             ).also {
                 it.setSound(null, null)
                 it.enableLights(false)
@@ -77,19 +75,16 @@ class FloatingMenuService : Service() {
             }
             getSystemService(NotificationManager::class.java).createNotificationChannel(chan)
         }
-
         val notif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
+            @Suppress("DEPRECATION") Notification.Builder(this)
         }
             .setContentTitle("FF Headshot Panel")
             .setContentText("Panel active — tap FF button in game")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
             .build()
-
         try {
             startForeground(NOTIF_ID, notif)
         } catch (e: Exception) {
@@ -99,20 +94,16 @@ class FloatingMenuService : Service() {
 
     private fun baseParams(w: Int, h: Int): WindowManager.LayoutParams {
         return WindowManager.LayoutParams(
-            w,
-            h,
-            overlayType(),
+            w, h, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // Android 12+ এ টাচ ব্লক এড়াতে 0.8f এর নিচে রাখা জরুরি
             alpha = 0.78f
         }
     }
 
-    // চাইল্ড ভিউ থাকলেও যেন টাচ লিসেনার কাজ করে
     private fun attachTouchListenerRecursive(view: View, listener: View.OnTouchListener) {
         view.setOnTouchListener(listener)
         if (view is ViewGroup) {
@@ -125,8 +116,6 @@ class FloatingMenuService : Service() {
         }
     }
 
-    // ── Floating FF Button ───────────────────────────────────────────────────
-
     private fun createFloatingButton() {
         btnBinding = OverlayButtonBinding.inflate(LayoutInflater.from(this))
         buttonView = btnBinding.root
@@ -136,7 +125,6 @@ class FloatingMenuService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            // স্ক্রিনের বাম ধার থেকে ভেতরে রাখা হয়েছে যাতে Game Space এজ-ব্লক না করে
             x = 160
             y = 480
         }
@@ -149,7 +137,7 @@ class FloatingMenuService : Service() {
         var downTime = 0L
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
 
-        val listener = View.OnTouchListener { view, ev ->
+        val listener = View.OnTouchListener { _, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initX = params.x
@@ -160,7 +148,6 @@ class FloatingMenuService : Service() {
                     downTime = SystemClock.uptimeMillis()
                     true
                 }
-
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (ev.rawX - rawX).toInt()
                     val dy = (ev.rawY - rawY).toInt()
@@ -174,24 +161,15 @@ class FloatingMenuService : Service() {
                     }
                     true
                 }
-
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        toggleMenuSafe()
-                    }
+                    if (!moved) toggleMenuSafe()
                     true
                 }
-
                 MotionEvent.ACTION_CANCEL -> {
-                    // Free Fire / Game Assistant অনেক সময় টাচ ক্যানসেল করে দেয় —
-                    // খুব দ্রুত চাপ হলে সেটাকেও ট্যাপ হিসেবে ধরা হচ্ছে
                     val dur = SystemClock.uptimeMillis() - downTime
-                    if (!moved && dur < 300L) {
-                        toggleMenuSafe()
-                    }
+                    if (!moved && dur < 300L) toggleMenuSafe()
                     true
                 }
-
                 else -> true
             }
         }
@@ -208,8 +186,6 @@ class FloatingMenuService : Service() {
             Toast.makeText(this, "Menu error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
     }
-
-    // ── Mod Menu ─────────────────────────────────────────────────────────────
 
     private fun showMenu() {
         if (menuVisible) return
@@ -239,19 +215,13 @@ class FloatingMenuService : Service() {
                 putExtra(HeadshotService.EXTRA_ENABLED, checked)
                 setPackage(packageName)
             })
-
             mb.tvHeadshotStatus.text = if (checked) "ON" else "OFF"
             mb.tvHeadshotStatus.setTextColor(
                 if (checked) Color.parseColor("#00FF88") else Color.parseColor("#FF4444")
             )
-
             if (checked) {
                 showTriggerButton()
-                Toast.makeText(
-                    this,
-                    "Headshot ON — 🎯 HS FIRE বাটন ড্র্যাগ করে ব্যবহার করুন",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this, "Headshot ON — 🎯 HS FIRE বাটন ব্যবহার করুন", Toast.LENGTH_SHORT).show()
             } else {
                 hideTriggerButton()
             }
@@ -270,8 +240,6 @@ class FloatingMenuService : Service() {
         menuView = null
         menuVisible = false
     }
-
-    // ── Draggable "🎯 HS FIRE" Trigger Button ────────────────────────────────
 
     private fun showTriggerButton() {
         if (triggerView != null) return
@@ -319,36 +287,46 @@ class FloatingMenuService : Service() {
                     view.alpha = 0.6f
                     true
                 }
-
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = (ev.rawX - rawX).toInt()
-                    val dy = (ev.rawY - rawY).toInt()
-                    if (!moved && (dx * dx + dy * dy) > touchSlop * touchSlop) {
-                        moved = true
-                    }
-                    if (moved) {
-                        params.x = initX + dx
-                        params.y = initY + dy
-                        safeUpdateViewLayout(view, params)
+                    if (!triggerLocked) {
+                        val dx = (ev.rawX - rawX).toInt()
+                        val dy = (ev.rawY - rawY).toInt()
+                        if (!moved && (dx * dx + dy * dy) > touchSlop * touchSlop) {
+                            moved = true
+                        }
+                        if (moved) {
+                            params.x = initX + dx
+                            params.y = initY + dy
+                            safeUpdateViewLayout(view, params)
+                        }
                     }
                     true
                 }
-
                 MotionEvent.ACTION_UP -> {
                     view.alpha = 1.0f
                     if (!moved) fireHeadshotFromCenter()
                     true
                 }
-
                 MotionEvent.ACTION_CANCEL -> {
                     view.alpha = 1.0f
                     val dur = SystemClock.uptimeMillis() - downTime
                     if (!moved && dur < 300L) fireHeadshotFromCenter()
                     true
                 }
-
                 else -> true
             }
+        }
+
+        // Long press করলে Lock/Unlock টগল হবে
+        tv.setOnLongClickListener {
+            triggerLocked = !triggerLocked
+            tv.text = if (triggerLocked) "🔒 HS FIRE" else "🎯 HS FIRE"
+            Toast.makeText(
+                this,
+                if (triggerLocked) "Trigger Locked" else "Trigger Unlocked",
+                Toast.LENGTH_SHORT
+            ).show()
+            true
         }
 
         triggerView = tv
@@ -369,15 +347,24 @@ class FloatingMenuService : Service() {
         val centerX = dm.widthPixels / 2f
         val centerY = dm.heightPixels / 2f
 
-        if (HeadshotService.instance != null) {
-            HeadshotService.injectFromExternal(centerX, centerY)
-        } else {
-            Log.w(TAG, "HeadshotService.instance null — Accessibility চালু আছে?")
+        if (HeadshotService.instance == null) {
             Toast.makeText(this, "Accessibility Service চালু করুন!", Toast.LENGTH_SHORT).show()
+            return
         }
-    }
 
-    // ── Safe WindowManager helpers ───────────────────────────────────────────
+        if (!HeadshotService.isHeadshotEnabled) {
+            Toast.makeText(this, "HEADSHOT ONLY টগল ON করুন!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (!ShizukuHelper.isRunning() || !ShizukuHelper.hasPermission()) {
+            Toast.makeText(this, "Shizuku Running/Permission নেই!", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        Toast.makeText(this, "Firing HS at center ($centerX, $centerY)", Toast.LENGTH_SHORT).show()
+        HeadshotService.injectFromExternal(centerX, centerY)
+    }
 
     private fun safeAddView(view: View?, params: WindowManager.LayoutParams) {
         if (view == null) return
@@ -401,11 +388,8 @@ class FloatingMenuService : Service() {
     private fun safeRemoveView(view: View) {
         try {
             wm.removeView(view)
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
-
-    // ── Lifecycle ────────────────────────────────────────────────────────────
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
