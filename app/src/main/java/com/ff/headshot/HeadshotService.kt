@@ -31,7 +31,7 @@ class HeadshotService : AccessibilityService() {
 
         // Pixels above the user's tap to inject the headshot tap
         // 1080p baseline — adjust for your screen height
-        private const val HEAD_OFFSET_PX = -145
+        private const val HEAD_OFFSET_PX = -120
 
         // Slight X drift correction (center bias)
         private const val X_CORRECTION = 0
