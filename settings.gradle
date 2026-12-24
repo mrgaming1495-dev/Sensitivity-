@@ -1,16 +1,19 @@
 pluginManagement {
     repositories {
         google()
-        mavenCentral()
+        // Maven Central-এর বদলে Google-এর মিরর ব্যবহার করা হচ্ছে
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         gradlePluginPortal()
     }
 }
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        mavenCentral()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
     }
 }
-rootProject.name = "FFHeadshot"
+
+rootProject.name = "Sensitivity-"
 include ':app'
