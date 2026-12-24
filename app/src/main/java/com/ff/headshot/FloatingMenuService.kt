@@ -28,11 +28,10 @@ class FloatingMenuService : Service() {
     private lateinit var wm: WindowManager
     private var buttonView: View? = null
     private var menuView: View? = null
-    private var triggerView: View? = null
+    private var triggerView: TextView? = null
     private var menuVisible = false
 
     private lateinit var btnBinding: OverlayButtonBinding
-
     private var lastTriggerTime = 0L
 
     companion object {
@@ -50,19 +49,16 @@ class FloatingMenuService : Service() {
         super.onCreate()
         wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isRunning = true
+
         startForegroundWithNotification()
         createFloatingButton()
 
-        // Shizuku পারমিশন না থাকলে রিকোয়েস্ট করে নাও
+        // Shizuku চালু আছে কিন্তু পারমিশন না থাকলে রিকোয়েস্ট করি
         if (ShizukuHelper.isRunning() && !ShizukuHelper.hasPermission()) {
             ShizukuHelper.requestPermission()
         }
     }
 
-    /**
-     * Android 12+ টাচ ব্লক এড়াতে alpha <= 0.8f রাখা হয় এবং TYPE_APPLICATION_OVERLAY ব্যবহার করা হয়।
-     * TYPE_ACCESSIBILITY_OVERLAY শুধু AccessibilityService থেকে যোগ করা যায়।
-     */
     private fun overlayType(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -114,13 +110,12 @@ class FloatingMenuService : Service() {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            // Android 12+ (API 31+) MaximumObscuringOpacityForTouch = 0.8f
-            // alpha <= 0.8f হলে নিচের গেমে টাচ ব্লক হয় না
+            // Android 12+ এ ওভারলের নিচের গেমে টাচ ব্লক এড়াতে alpha < 0.8f রাখা জরুরি
             alpha = 0.79f
         }
     }
 
-    // ── Floating FF Trigger Button ───────────────────────────────────────────
+    // ── Floating FF Button ───────────────────────────────────────────────────
 
     private fun createFloatingButton() {
         btnBinding = OverlayButtonBinding.inflate(LayoutInflater.from(this))
@@ -152,6 +147,7 @@ class FloatingMenuService : Service() {
                     moved = false
                     true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (ev.rawX - rawX).toInt()
                     val dy = (ev.rawY - rawY).toInt()
@@ -165,12 +161,14 @@ class FloatingMenuService : Service() {
                     }
                     true
                 }
+
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!moved && ev.actionMasked == MotionEvent.ACTION_UP) {
                         if (menuVisible) hideMenu() else showMenu()
                     }
-                    true // আগে false ছিল — এটাই টাচ না কাজ করার মূল কারণ
+                    true
                 }
+
                 else -> true
             }
         }
@@ -190,7 +188,10 @@ class FloatingMenuService : Service() {
         val params = baseParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT
-        ).apply { gravity = Gravity.CENTER }
+        ).apply {
+            gravity = Gravity.CENTER
+            alpha = 1.0f // মেনু স্পষ্ট দেখানোর জন্য
+        }
 
         val initial = HeadshotService.isHeadshotEnabled
         mb.switchHeadshot.isChecked = initial
@@ -200,8 +201,9 @@ class FloatingMenuService : Service() {
         )
 
         mb.switchHeadshot.setOnCheckedChangeListener { _, checked ->
-            HeadshotService.setHeadshotEnabled(checked)
-            // ব্রডকাস্টও পাঠাই যাতে যেকোনো অবস্থায় AccessibilityService আপডেট পায়
+            // কনফ্লিক্ট এড়াতে updateHeadshotEnabled ব্যবহার করা হয়েছে
+            HeadshotService.updateHeadshotEnabled(checked)
+
             sendBroadcast(Intent(HeadshotService.ACTION_TOGGLE).apply {
                 putExtra(HeadshotService.EXTRA_ENABLED, checked)
                 setPackage(packageName)
@@ -212,7 +214,6 @@ class FloatingMenuService : Service() {
                 if (checked) Color.parseColor("#00FF88") else Color.parseColor("#FF4444")
             )
 
-            // টগল ON করলে ফায়ার ট্রিগার বাটন দেখাব, OFF করলে সরিয়ে দেব
             if (checked) {
                 showTriggerButton()
             } else {
@@ -222,8 +223,9 @@ class FloatingMenuService : Service() {
 
         mb.btnCloseMenu.setOnClickListener { hideMenu() }
 
-        // মেনু খোলার সময় যদি আগে থেকেই টগল ON থাকে, ট্রিগার দেখাই
-        if (initial) showTriggerButton()
+        if (initial) {
+            showTriggerButton()
+        }
 
         safeAddView(menuView, params)
     }
@@ -234,7 +236,7 @@ class FloatingMenuService : Service() {
         menuVisible = false
     }
 
-    // ── Draggable "🎯 HS FIRE" Trigger Button (কোনো XML লাগবে না) ───────────
+    // ── Draggable "🎯 HS FIRE" Trigger Button ────────────────────────────────
 
     private fun showTriggerButton() {
         if (triggerView != null) return
@@ -269,7 +271,7 @@ class FloatingMenuService : Service() {
         var moved = false
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
 
-        tv.setOnTouchListener { _, ev ->
+        tv.setOnTouchListener { view, ev ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initX = params.x
@@ -277,8 +279,10 @@ class FloatingMenuService : Service() {
                     rawX = ev.rawX
                     rawY = ev.rawY
                     moved = false
+                    view.alpha = 0.6f
                     true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (ev.rawX - rawX).toInt()
                     val dy = (ev.rawY - rawY).toInt()
@@ -288,16 +292,19 @@ class FloatingMenuService : Service() {
                     if (moved) {
                         params.x = initX + dx
                         params.y = initY + dy
-                        safeUpdateViewLayout(tv, params)
+                        safeUpdateViewLayout(view, params)
                     }
                     true
                 }
+
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.alpha = 1.0f
                     if (!moved && ev.actionMasked == MotionEvent.ACTION_UP) {
                         fireHeadshotFromCenter()
                     }
                     true
                 }
+
                 else -> true
             }
         }
@@ -312,9 +319,7 @@ class FloatingMenuService : Service() {
     }
 
     /**
-     * ট্রিগার চাপলে স্ক্রিনের কেন্দ্রবিন্দু ধরে (যেখানে ক্রসহেয়ার/এম থাকে)
-     * HeadshotService-এ ট্যাপ ইনজেক্ট করে। HEAD_OFFSET_PX (-120) স্বয়ংক্রিয়ভাবে
-     * HeadshotService-এর ভেতরে যোগ হবে।
+     * স্ক্রিনের কেন্দ্রবিন্দু ধরে হেডশট ট্যাপ ইনজেক্ট করে।
      */
     private fun fireHeadshotFromCenter() {
         val now = SystemClock.uptimeMillis()
@@ -325,10 +330,14 @@ class FloatingMenuService : Service() {
         val centerX = dm.widthPixels / 2f
         val centerY = dm.heightPixels / 2f
 
-        val svc = HeadshotService.instance
-        if (svc != null) {
-            svc.injectHeadshotGesture(centerX, centerY)
+        if (HeadshotService.instance != null) {
+            HeadshotService.injectFromExternal(centerX, centerY)
         } else {
+            // Broadcast fallback (যদি সরাসরি instance না পাওয়া যায়)
+            sendBroadcast(Intent(HeadshotService.ACTION_TOGGLE).apply {
+                putExtra(HeadshotService.EXTRA_ENABLED, true)
+                setPackage(packageName)
+            })
             Log.w(TAG, "HeadshotService.instance null — Accessibility চালু আছে?")
         }
     }
